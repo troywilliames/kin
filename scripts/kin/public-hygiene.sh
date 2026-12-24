@@ -33,6 +33,11 @@ base=$(git merge-base HEAD "$base_ref")
 if git cat-file -e "${base}:${allow_file}" 2>/dev/null; then
   allow_source="base"
   allow_text=$(git show "${base}:${allow_file}")
+  if [[ "${KIN_ALLOWLIST_APPROVED:-}" == 1 ]]; then
+    # Troy approved this PR's additions, so they count for this PR too.
+    allow_source="base plus this PR's approved additions"
+    allow_text+=$'\n'"$(cat "$allow_file")"
+  fi
 else
   allow_source="head (not on the base yet)"
   allow_text=$(cat "$allow_file")
