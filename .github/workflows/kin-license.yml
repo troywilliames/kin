@@ -1,0 +1,39 @@
+name: kin-license
+
+# Licence attribution: LICENSE unchanged from upstream, NOTICE header present, every changed
+# upstream file listed in docs/kin/MODIFICATIONS.md. Called by kin-pr-evidence.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  license:
+    name: Licence attribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Fetch upstream Rakazo
+        run: git fetch --quiet --no-tags --filter=blob:none https://github.com/elie222/rakazo.git main:refs/remotes/upstream/main
+      - name: Check licence attribution
+        run: |
+          mkdir -p "$RUNNER_TEMP/kin-evidence"
+          set +e
+          scripts/kin/license-check.sh upstream/main > "$RUNNER_TEMP/kin-evidence/license.txt" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/kin-evidence/license.txt"
+          echo "$code" > "$RUNNER_TEMP/kin-evidence/license.status"
+          exit "$code"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: kin-evidence-license
+          path: ${{ runner.temp }}/kin-evidence
+          retention-days: 30

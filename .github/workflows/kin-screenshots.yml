@@ -1,0 +1,99 @@
+name: kin-screenshots
+
+# PR evidence on free GitHub-hosted runners:
+# - web: the web UI at desktop and phone viewports (scripts/kin/screenshots.ts, fake computer).
+# - computer: the Docker computer replay (real Pi and Chromium, emulated model, no keys) and one
+#   real frame of a Docker computer's screen.
+# Called by kin-pr-evidence.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Testcontainers pulls Docker Hub images through Google's public mirror, as playwright.yml does.
+env:
+  TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: mirror.gcr.io/
+
+jobs:
+  web:
+    name: Web UI screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Start Postgres
+        uses: ./.github/actions/start-postgres
+      - uses: ./.github/actions/setup-workspace
+        with:
+          playwright: "true"
+      - name: Install Chromium
+        timeout-minutes: 5
+        run: pnpm --filter @rakazo/web exec playwright install chromium
+      - name: Wait for Postgres
+        run: bash .github/actions/start-postgres/wait.sh
+      - name: Capture screenshots
+        run: |
+          out="$RUNNER_TEMP/kin-evidence/web"
+          mkdir -p "$out"
+          set +e
+          pnpm exec tsx scripts/kin/screenshots.ts --out="$out" 2>&1 | tee "$RUNNER_TEMP/kin-evidence/web.log"
+          code=${PIPESTATUS[0]}
+          echo "$code" > "$RUNNER_TEMP/kin-evidence/web.status"
+          exit "$code"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: kin-evidence-web
+          path: ${{ runner.temp }}/kin-evidence
+          retention-days: 30
+
+  computer:
+    name: Computer replay and live screen
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - run: pnpm db:generate
+        env:
+          DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
+      - name: Build the computer image
+        run: pnpm sandbox:build
+      - name: Computer replay
+        run: |
+          mkdir -p "$RUNNER_TEMP/kin-evidence"
+          set +e
+          pnpm test:computer-replay 2>&1 | tee "$RUNNER_TEMP/kin-evidence/computer-replay.log"
+          code=${PIPESTATUS[0]}
+          echo "$code" > "$RUNNER_TEMP/kin-evidence/computer-replay.status"
+          exit "$code"
+      - name: Capture the live computer screen
+        if: always()
+        env:
+          KIN_COMPUTER_SCREEN_OUT: ${{ runner.temp }}/kin-evidence/computer
+          DATA_DIR: ${{ runner.temp }}/kin-computer-data
+          RAKAZO_COMPUTER_IMAGE: rakazo/computer:local
+          SANDBOX_SUPERVISOR_TOKEN: kin-evidence-fixture-token-32-chars
+          SANDBOX_SCREEN_NETWORK: published
+          SANDBOX_SCREEN_HOST: 127.0.0.1
+          SANDBOX_CONTROL_VIA_LOOPBACK: "true"
+          LOG_LEVEL: "off"
+        run: |
+          mkdir -p "$RUNNER_TEMP/kin-evidence"
+          set +e
+          pnpm exec vitest run packages/testkit/src/computers/kin-computer-screen.docker.test.ts 2>&1 | tee "$RUNNER_TEMP/kin-evidence/computer-screen.log"
+          code=${PIPESTATUS[0]}
+          echo "$code" > "$RUNNER_TEMP/kin-evidence/computer-screen.status"
+          exit "$code"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: kin-evidence-computer
+          path: ${{ runner.temp }}/kin-evidence
+          retention-days: 30

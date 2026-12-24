@@ -17,13 +17,17 @@ New files, owned by Kin, not part of Rakazo:
 | --- | --- |
 | `.github/CODEOWNERS` | Requires Troy's approval on every change |
 | `docs/kin/` | Kin documentation, including this file |
-| `scripts/kin/` | Kin tooling: upstream sync script and licence check |
+| `scripts/kin/` | Kin tooling: upstream sync, licence, hygiene and PR-description checks, brand guard, screenshots, evidence comment |
+| `.github/workflows/kin-*.yml` | PR evidence workflows (`kin-pr-evidence`, `kin-license`, `kin-public-hygiene`, `kin-screenshots`) |
+| `apps/web/e2e/kin/` | Playwright spec for the PR screenshots |
+| `packages/testkit/src/computers/kin-computer-screen.docker.test.ts` | Captures a real Docker computer frame for PR evidence |
 
 ## Rakazo files Kin changed
 
 | Path | Change | Since |
 | --- | --- | --- |
 | `NOTICE` | Added the Kin header above Rakazo's existing notices, which are unchanged | 2026-12-24 |
+| `.github/pull_request_template.md` | Added an Evidence section and notes on what verification each PR needs | 2026-12-25 |
 
 ## Keeping this list current
 
