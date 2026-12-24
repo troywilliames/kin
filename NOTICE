@@ -1,3 +1,13 @@
+Kin
+Copyright 2026 Troy Williames and Kin contributors
+
+Kin is a modified version of Rakazo (https://github.com/elie222/rakazo),
+licensed under the Apache License, Version 2.0. Files changed from Rakazo are
+listed in docs/kin/MODIFICATIONS.md. The notices below come from Rakazo and
+are kept as Rakazo distributes them.
+
+----------------------------------------------------------------------------
+
 Rakazo includes third-party code under the notices below.
 
 Importing a Grok Bot (packages/core/src/agent-import/grok-bot.ts) adapts the
