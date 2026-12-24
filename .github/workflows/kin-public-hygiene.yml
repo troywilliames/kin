@@ -1,0 +1,60 @@
+name: kin-public-hygiene
+
+# This repository is public. Fails when a PR adds secrets, .env files, kin-ops registry data,
+# public IPs, unknown hosts or real organisation names. Also runs the brand guard, report-only
+# while the rebrand is on hold. Called by kin-pr-evidence.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    name: Public hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Fetch upstream Rakazo for sync branches
+        if: startsWith(github.head_ref, 'sync/upstream-') && github.event.pull_request.head.repo.full_name == github.repository
+        run: git fetch --quiet --no-tags --filter=blob:none https://github.com/elie222/rakazo.git main:refs/remotes/upstream/main
+      - name: Check added lines
+        env:
+          BASE_REF: origin/${{ github.base_ref || 'main' }}
+          # Same-repository sync branches only; a fork cannot claim the upstream exemption.
+          UPSTREAM_ARG: ${{ startsWith(github.head_ref, 'sync/upstream-') && github.event.pull_request.head.repo.full_name == github.repository && '--upstream-ref=upstream/main' || '' }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/kin-evidence"
+          # Read at run time, so Troy adds the label and re-runs this job.
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -qx kin-allowlist-approved; then
+            export KIN_ALLOWLIST_APPROVED=1
+            echo "kin-allowlist-approved label present: new allowlist entries are accepted."
+          fi
+          set +e
+          # shellcheck disable=SC2086
+          scripts/kin/public-hygiene.sh "$BASE_REF" $UPSTREAM_ARG > "$RUNNER_TEMP/kin-evidence/hygiene.txt" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/kin-evidence/hygiene.txt"
+          echo "$code" > "$RUNNER_TEMP/kin-evidence/hygiene.status"
+          exit "$code"
+      - name: Brand guard (report-only)
+        if: always()
+        run: |
+          scripts/kin/brand-guard.sh --limit=3 > "$RUNNER_TEMP/kin-evidence/brand-guard.txt" 2>&1
+          cat "$RUNNER_TEMP/kin-evidence/brand-guard.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: kin-evidence-hygiene
+          path: ${{ runner.temp }}/kin-evidence
+          retention-days: 30

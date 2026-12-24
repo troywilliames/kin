@@ -1,0 +1,33 @@
+# Hosts and organisation names that may appear in lines Kin PRs add (scripts/kin/public-hygiene.sh).
+# host:<suffix> allows that host and its subdomains. name:<exact> allows an organisation name.
+# Only public, non-customer values belong here. Real customer names never do.
+
+# Fictitious organisations used in all Kin material
+name:Hartwell Systems
+name:Mill Creek Water
+
+# Reserved and test domains
+host:example.com
+host:example.org
+host:example.net
+host:example.test
+host:test
+host:example
+host:invalid
+host:localhost
+
+# Public services the repository already depends on
+host:github.com
+host:githubusercontent.com
+host:ghcr.io
+host:docker.com
+host:docker.io
+host:npmjs.com
+host:npmjs.org
+host:nodejs.org
+host:playwright.dev
+host:age-encryption.org
+host:rclone.org
+host:letsencrypt.org
+host:apache.org
+host:rakazo.com
