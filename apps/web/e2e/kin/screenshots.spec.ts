@@ -28,6 +28,7 @@ for (const { name: viewport, use } of viewports) {
 
     test(`captures the main screens on ${viewport}`, async ({ page }) => {
       test.skip(!out, "Run through scripts/kin/screenshots.ts");
+      test.setTimeout(240_000);
       const dir = out!;
       await mkdir(dir, { recursive: true });
       const captured: string[] = [];
@@ -40,13 +41,17 @@ for (const { name: viewport, use } of viewports) {
         });
         captured.push(screen);
       };
+      // A screen a viewport does not offer gives up after 15 seconds instead of the test's time.
       const optional = async (screen: string, open: (page: Page) => Promise<void>) => {
+        page.setDefaultTimeout(15_000);
         try {
           await open(page);
           await shoot(screen);
         } catch (error) {
           skipped.push({ screen, reason: String(error).split("\n")[0]!.slice(0, 200) });
           await page.keyboard.press("Escape").catch(() => undefined);
+        } finally {
+          page.setDefaultTimeout(0);
         }
       };
 
