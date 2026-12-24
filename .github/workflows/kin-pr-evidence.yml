@@ -1,70 +1,48 @@
 name: kin-pr-evidence
 
-# Every Kin PR: checks the description carries verification evidence, runs the licence,
-# public-hygiene, screenshot and computer checks, then posts one evidence comment with the
-# screenshots and reports. See docs/kin/pr-approval.md.
+# Every push to a Kin PR: runs the licence, public-hygiene, screenshot and computer checks, then
+# posts one evidence comment with the screenshots and reports. The description check is its own
+# workflow (kin-pr-description). See docs/kin/evidence.md for the required-check names.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
 concurrency:
-  group: kin-pr-evidence-${{ github.event.pull_request.number }}-${{ github.event.action == 'edited' && 'body' || 'checks' }}
+  group: kin-pr-evidence-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
-  body:
-    name: PR description
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts/kin
-      - name: Check the description
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BODY: ${{ github.event.pull_request.body }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          printf '%s\n' "$BODY" > "$RUNNER_TEMP/body.md"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' > "$RUNNER_TEMP/files.txt"
-          PR_BODY_FILE="$RUNNER_TEMP/body.md" CHANGED_FILES_FILE="$RUNNER_TEMP/files.txt" bash scripts/kin/pr-body-check.sh
-
-  # Editing the description re-runs only the description check above.
   license:
-    if: github.event.action != 'edited'
     uses: ./.github/workflows/kin-license.yml
 
   hygiene:
-    if: github.event.action != 'edited'
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/kin-public-hygiene.yml
 
   screenshots:
-    if: github.event.action != 'edited'
     uses: ./.github/workflows/kin-screenshots.yml
 
   publish:
     name: Post evidence comment
-    needs: [body, license, hygiene, screenshots]
+    needs: [license, hygiene, screenshots]
     # Same-repository PRs only: fork PRs get a read-only token.
     if: >-
-      always() && github.event.action != 'edited' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      always() && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
     steps:
+      # This job holds a write token, so it runs the base commit's scripts, never the PR's.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
           sparse-checkout: scripts/kin
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -77,9 +55,27 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          BODY: ${{ github.event.pull_request.body }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULT_BODY: ${{ needs.body.result }}
           RESULT_LICENSE: ${{ needs.license.result }}
           RESULT_HYGIENE: ${{ needs.hygiene.result }}
           RESULT_SCREENSHOTS: ${{ needs.screenshots.result }}
-        run: bash scripts/kin/publish-evidence.sh "$RUNNER_TEMP/artifacts"
+        run: |
+          if [[ ! -f scripts/kin/publish-evidence.sh ]]; then
+            # Bootstrap, only until this harness is on main: the base has no publisher, so use the
+            # PR's copy and say so in the comment. A same-repo PR already controls this workflow
+            # file, so this grants nothing the PR could not take; after merge the base copy runs.
+            echo "::notice::Base commit has no publisher yet; running this PR's copy (bootstrap)."
+            git fetch --quiet --depth 1 origin "$SHA"
+            git checkout --quiet "$SHA" -- scripts/kin
+            export KIN_PUBLISHER_SOURCE="this PR (bootstrap: not on the base branch yet)"
+          fi
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/body.md"
+          gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' > "$RUNNER_TEMP/files.txt"
+          set +e
+          PR_BODY_FILE="$RUNNER_TEMP/body.md" CHANGED_FILES_FILE="$RUNNER_TEMP/files.txt" bash scripts/kin/pr-body-check.sh
+          body_code=$?
+          set -e
+          RESULT_BODY=$([[ "$body_code" == 0 ]] && echo success || echo failure) \
+            CHANGED_FILES_FILE="$RUNNER_TEMP/files.txt" \
+            bash scripts/kin/publish-evidence.sh "$RUNNER_TEMP/artifacts"

@@ -5,9 +5,15 @@ import { expect, test } from "@playwright/test";
 import { completeOnboarding, openBotPanel, openUserSettings, signup } from "../helpers/helpers";
 
 // Kin PR evidence: the same screens at a desktop and a phone viewport, run by
-// scripts/kin/screenshots.ts. Sign-up and chat must render; the other screens are recorded as
-// skipped, with the reason, when a viewport does not offer them.
+// scripts/kin/screenshots.ts. Every screen must render except the known gaps below, which are
+// recorded as skipped with the reason. Any other skip fails the test.
 const out = process.env.KIN_SCREENSHOT_DIR;
+const SCREENS = ["sign-up", "chat", "bot-panel", "computer", "settings", "settings-computer"];
+// The menu path to these differs from the helper's; tracked as a follow-up to #5.
+const knownGaps: Record<string, string[]> = {
+  desktop: ["settings-computer"],
+  phone: ["settings", "settings-computer"],
+};
 
 const viewports = [
   { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
@@ -51,6 +57,8 @@ for (const { name: viewport, use } of viewports) {
           skipped.push({ screen, reason: String(error).split("\n")[0]!.slice(0, 200) });
           await page.keyboard.press("Escape").catch(() => undefined);
         } finally {
+          // playwright.config.ts sets no actionTimeout, so 0 (bounded by the test timeout) is the
+          // value this restores.
           page.setDefaultTimeout(0);
         }
       };
@@ -88,8 +96,10 @@ for (const { name: viewport, use } of viewports) {
 
       await writeFile(
         path.join(dir, `${viewport}.json`),
-        `${JSON.stringify({ viewport, captured, skipped }, null, 2)}\n`,
+        `${JSON.stringify({ viewport, expected: SCREENS.length, captured, skipped }, null, 2)}\n`,
       );
+      const unexpected = skipped.filter(({ screen }) => !knownGaps[viewport]?.includes(screen));
+      expect(unexpected, "screens that should have rendered").toEqual([]);
     });
   });
 }

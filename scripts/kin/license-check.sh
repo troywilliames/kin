@@ -45,7 +45,7 @@ else
     if ! grep -Fq "\`${path}\`" "$modifications"; then
       problem "upstream file ${path} is changed but not listed in ${modifications}."
     fi
-  done < <(git diff --name-only --diff-filter=MDT "$base" HEAD --)
+  done < <(git diff --name-only --no-renames --diff-filter=MDT "$base" HEAD --)
 fi
 
 if [[ "$status" == 0 ]]; then

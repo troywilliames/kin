@@ -6,8 +6,12 @@
 # Usage: scripts/kin/public-hygiene.sh [base-ref] [--upstream-ref=<ref>]
 #
 # Scans lines the branch adds compared with its merge base with base-ref (default origin/main).
+# Renames count as a delete plus an add, so every line of a moved file is scanned.
 # --upstream-ref ignores lines that already exist in that upstream ref's copy of the file, for
-# sync/upstream-* PRs. Allowed hosts and names live in scripts/kin/public-hygiene.allow.
+# sync/upstream-* PRs. Allowed hosts and names come from the base commit's
+# scripts/kin/public-hygiene.allow, so a PR cannot widen the list it is checked against. A PR that
+# adds entries fails unless KIN_ALLOWLIST_APPROVED=1 (the workflow sets it when Troy adds the
+# kin-allowlist-approved label). Not scanned: binary files, and paths after an allowed host.
 
 set -Eeuo pipefail
 
@@ -25,6 +29,15 @@ cd "$(git rev-parse --show-toplevel)"
 allow_file="scripts/kin/public-hygiene.allow"
 base=$(git merge-base HEAD "$base_ref")
 
+# The base commit's allowlist. Before it exists on the base (the PR that adds it), the head's.
+if git cat-file -e "${base}:${allow_file}" 2>/dev/null; then
+  allow_source="base"
+  allow_text=$(git show "${base}:${allow_file}")
+else
+  allow_source="head (not on the base yet)"
+  allow_text=$(cat "$allow_file")
+fi
+
 allowed_hosts=()
 allowed_names=()
 while IFS= read -r line; do
@@ -36,7 +49,7 @@ while IFS= read -r line; do
     host:*) allowed_hosts+=("${line#host:}") ;;
     name:*) allowed_names+=("${line#name:}") ;;
   esac
-done <"$allow_file"
+done <<<"$allow_text"
 
 findings=()
 add() { findings+=("$1"); }
@@ -46,13 +59,14 @@ while IFS= read -r file; do
   [[ -n "$file" ]] || continue
   base_name="${file##*/}"
   case "$base_name" in
-    .env|.env.local|.env.*.local|.env.production|.env.staging) add "${file}: .env file" ;;
+    .env.example|.env.*.example|.env.sample|.env.template|.env.images.example) ;;
+    .env|.env.*|*.env) add "${file}: .env file" ;;
   esac
   case "$file" in
     registry/*|orgs/*|*/orgs.yaml|orgs.yaml) add "${file}: kin-ops registry data belongs in the private kin-ops repo" ;;
     *.pem|*.key|*.p12|*.pfx) add "${file}: key or certificate file" ;;
   esac
-done < <(git diff --name-only --diff-filter=A "$base" HEAD --)
+done < <(git diff --name-only --no-renames --diff-filter=A "$base" HEAD --)
 
 ip_ok() {
   local ip="$1" a b
@@ -103,7 +117,14 @@ while IFS= read -r line; do
   [[ "$line" == "+"* ]] || { [[ "$line" == " "* ]] && lineno=$((lineno + 1)); continue; }
   lineno=$((lineno + 1))
   text="${line:1}"
-  [[ "$file" == "$allow_file" ]] && continue
+  if [[ "$file" == "$allow_file" && "$allow_source" == base ]]; then
+    entry="${text%%#*}"
+    entry="${entry#"${entry%%[![:space:]]*}"}"
+    entry="${entry%"${entry##*[![:space:]]}"}"
+    if [[ -n "$entry" && "${KIN_ALLOWLIST_APPROVED:-}" != 1 ]]; then
+      add "${file}:${lineno}: adds allowlist entry \"${entry}\"; needs Troy's kin-allowlist-approved label"
+    fi
+  fi
   if [[ -n "$upstream_ref" ]] && git cat-file -e "${upstream_ref}:${file}" 2>/dev/null &&
     git show "${upstream_ref}:${file}" | grep -Fxq -- "$text"; then
     continue
@@ -125,7 +146,7 @@ while IFS= read -r line; do
     [[ -n "$org" ]] || continue
     name_ok "$org" || add "${where}: organisation name \"${org}\" is not one of the fictitious names in ${allow_file}"
   done < <(grep -Eo -- "$org_re" <<<"$text" || true)
-done < <(git diff -U0 --no-color --diff-filter=AM "$base" HEAD --)
+done < <(git diff -U0 --no-color --no-renames --diff-filter=AM "$base" HEAD --)
 
 if ((${#findings[@]})); then
   echo "kin-public-hygiene: ${#findings[@]} finding(s) in lines this branch adds"
@@ -135,4 +156,4 @@ if ((${#findings[@]})); then
   echo "add the host or fictitious name to ${allow_file}."
   exit 1
 fi
-echo "kin-public-hygiene: OK (no secrets, .env files, registry data, public IPs, unknown hosts or real organisation names in added lines)"
+echo "kin-public-hygiene: OK, allowlist from ${allow_source} (no secrets, .env files, registry data, public IPs, unknown hosts or real organisation names in added lines)"

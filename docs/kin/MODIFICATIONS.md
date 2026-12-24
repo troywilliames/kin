@@ -15,7 +15,7 @@ New files, owned by Kin, not part of Rakazo:
 
 | Path | Purpose |
 | --- | --- |
-| `.github/CODEOWNERS` | Requires Troy's approval on every change |
+| `.github/CODEOWNERS` | Requests Troy's review on every PR |
 | `docs/kin/` | Kin documentation, including this file |
 | `scripts/kin/` | Kin tooling: upstream sync, licence, hygiene and PR-description checks, brand guard, screenshots, evidence comment |
 | `.github/workflows/kin-*.yml` | PR evidence workflows (`kin-pr-evidence`, `kin-license`, `kin-public-hygiene`, `kin-screenshots`) |

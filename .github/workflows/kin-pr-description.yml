@@ -1,0 +1,47 @@
+name: kin-pr-description
+
+# The PR description must carry verification evidence (docs/kin/pr-approval.md). Its own workflow,
+# so editing the description re-runs only this check and leaves no skipped look-alike checks.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kin-pr-description-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  description:
+    name: kin / PR description
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # The base commit's checker, so a PR cannot loosen the check it is held to.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/kin
+      - name: Check the description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: ${{ github.event.pull_request.body }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/body.md"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' > "$RUNNER_TEMP/files.txt"
+          checker=scripts/kin/pr-body-check.sh
+          if [[ ! -f "$checker" ]]; then
+            # Bootstrap: the PR that adds the checker. Later PRs use the base copy.
+            echo "::notice::The base commit has no $checker yet; using this PR's copy."
+            gh api "repos/$GITHUB_REPOSITORY/contents/$checker?ref=$HEAD_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/pr-body-check.sh"
+            checker="$RUNNER_TEMP/pr-body-check.sh"
+          fi
+          PR_BODY_FILE="$RUNNER_TEMP/body.md" CHANGED_FILES_FILE="$RUNNER_TEMP/files.txt" bash "$checker"

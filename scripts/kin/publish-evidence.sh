@@ -3,7 +3,8 @@
 #
 # Usage: publish-evidence.sh <artifacts-dir>
 # Env: GH_TOKEN, REPO (owner/name), PR (number), SHA (head commit), RUN_URL, and the job results
-#      RESULT_BODY, RESULT_LICENSE, RESULT_HYGIENE, RESULT_SCREENSHOTS.
+#      RESULT_BODY, RESULT_LICENSE, RESULT_HYGIENE, RESULT_SCREENSHOTS. Optional: CHANGED_FILES_FILE
+#      (one path per line) to flag harness changes, KIN_PUBLISHER_SOURCE to say where this ran from.
 #
 # Screenshots are committed to the kin-evidence branch under pr-<n>/<sha>/ so the comment can show
 # them; Actions artifacts cannot be embedded. One comment per PR is created and then updated.
@@ -86,6 +87,16 @@ img() {
   fi
 }
 
+# "N/M" across both viewports, from the spec's manifests.
+screens_captured() {
+  local captured=0 expected=0 file
+  for file in $(find "$artifacts" -type f \( -name desktop.json -o -name phone.json \)); do
+    captured=$((captured + $(jq '.captured | length' "$file")))
+    expected=$((expected + $(jq '.expected // 6' "$file")))
+  done
+  echo "${captured}/${expected:-12}"
+}
+
 body=$(mktemp)
 {
   echo "$marker"
@@ -93,13 +104,26 @@ body=$(mktemp)
   echo
   echo "Commit \`${short}\` · [workflow run](${RUN_URL})"
   echo
+  if [[ -n "${KIN_PUBLISHER_SOURCE:-}" ]]; then
+    echo "> Posted by the publisher from ${KIN_PUBLISHER_SOURCE}."
+    echo
+  fi
+  if [[ -n "${CHANGED_FILES_FILE:-}" && -f "$CHANGED_FILES_FILE" ]]; then
+    harness=$(grep -E '^(scripts/kin/|\.github/workflows/kin-)' "$CHANGED_FILES_FILE" || true)
+    if [[ -n "$harness" ]]; then
+      echo "> [!WARNING]"
+      echo "> This PR changes the evidence harness itself. Review these files deliberately:"
+      while IFS= read -r changed; do echo "> - \`${changed}\`"; done <<<"$harness"
+      echo
+    fi
+  fi
   echo "| Check | Result |"
   echo "| --- | --- |"
-  echo "| PR description (\`kin-pr-evidence\`) | $(icon "${RESULT_BODY:-unknown}") |"
+  echo "| PR description, at this push (live check: \`kin / PR description\`) | $(icon "${RESULT_BODY:-unknown}") |"
   echo "| Licence attribution (\`kin-license\`) | $(icon "${RESULT_LICENSE:-unknown}") |"
   echo "| Public hygiene (\`kin-public-hygiene\`) | $(step_status "$(find_one hygiene.status)") |"
   echo "| Brand guard (report-only) | $(sed -n 1p "$(find_one brand-guard.txt)" 2>/dev/null | sed 's/^kin-brand-guard (report-only): //' || echo "did not run") |"
-  echo "| Web UI screenshots | $(step_status "$(find_one web.status)") |"
+  echo "| Web UI screenshots | $(step_status "$(find_one web.status)"), captured $(screens_captured) |"
   echo "| Computer replay (\`pnpm test:computer-replay\`) | $(step_status "$(find_one computer-replay.status)") |"
   echo "| Live computer screen | $(step_status "$(find_one computer-screen.status)") |"
   echo

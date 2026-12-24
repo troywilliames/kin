@@ -14,6 +14,9 @@ jobs:
     name: Public hygiene
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -21,14 +24,22 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - name: Fetch upstream Rakazo for sync branches
-        if: startsWith(github.head_ref, 'sync/upstream-')
+        if: startsWith(github.head_ref, 'sync/upstream-') && github.event.pull_request.head.repo.full_name == github.repository
         run: git fetch --quiet --no-tags --filter=blob:none https://github.com/elie222/rakazo.git main:refs/remotes/upstream/main
       - name: Check added lines
         env:
           BASE_REF: origin/${{ github.base_ref || 'main' }}
-          UPSTREAM_ARG: ${{ startsWith(github.head_ref, 'sync/upstream-') && '--upstream-ref=upstream/main' || '' }}
+          # Same-repository sync branches only; a fork cannot claim the upstream exemption.
+          UPSTREAM_ARG: ${{ startsWith(github.head_ref, 'sync/upstream-') && github.event.pull_request.head.repo.full_name == github.repository && '--upstream-ref=upstream/main' || '' }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           mkdir -p "$RUNNER_TEMP/kin-evidence"
+          # Read at run time, so Troy adds the label and re-runs this job.
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -qx kin-allowlist-approved; then
+            export KIN_ALLOWLIST_APPROVED=1
+            echo "kin-allowlist-approved label present: new allowlist entries are accepted."
+          fi
           set +e
           # shellcheck disable=SC2086
           scripts/kin/public-hygiene.sh "$BASE_REF" $UPSTREAM_ARG > "$RUNNER_TEMP/kin-evidence/hygiene.txt" 2>&1

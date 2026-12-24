@@ -51,8 +51,9 @@ for heading in What Why Tested Evidence; do
 done
 
 if grep -Eq '(\.prompt\.ts|\.tool-definition\.ts|(^|/)skills/)' "$changed_file"; then
-  if ! grep -Eiq 'evals? not run|pnpm test:evals|eval (score|result)' "$body_file"; then
-    problem "this PR changes model-facing text: report eval results under '## Tested', or write 'Evals not run' and why."
+  # "Evals not run" counts only with a reason after it on the same line.
+  if ! grep -Eiq 'evals? not run[[:space:][:punct:]]+[[:alpha:]].{8,}|pnpm test:evals|eval (score|result)' "$body_file"; then
+    problem "this PR changes model-facing text: report eval results under '## Tested', or write 'Evals not run' followed by the reason."
   fi
 fi
 
